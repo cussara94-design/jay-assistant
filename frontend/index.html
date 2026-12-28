@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JAY - Painel</title>
+<style>
+  :root{--navy:#0f2a44;--gold:#e9b44c;--bg:#f4f6f9;--card:#fff;--ink:#16222e;--mut:#5c6b79;--line:#dbe3ec;--green:#128c4a}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--navy);color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  header b{font-size:20px} header span{color:var(--gold)}
+  header input{margin-left:auto;padding:8px 10px;border-radius:8px;border:1px solid #ffffff55;background:#ffffff14;color:#fff;max-width:220px}
+  main{max-width:1080px;margin:0 auto;padding:18px 14px 40px}
+  .grelha{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:14px 0}
+  .cartao{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+  .cartao h3{margin:0 0 6px;color:var(--navy);font-size:14px;text-transform:uppercase;letter-spacing:.04em}
+  .cartao .grande{font-size:26px;font-weight:800;color:var(--navy)}
+  .cartao p{margin:4px 0 0;color:var(--mut);font-size:13px}
+  h2{color:var(--navy);margin:26px 0 10px}
+  .linha{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+  input,select,button{padding:10px 12px;border-radius:10px;border:1px solid var(--line);font-size:15px}
+  button{background:var(--navy);color:#fff;border:0;font-weight:700;cursor:pointer}
+  button.sec{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+  .tarefa{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}
+  .tarefa .titulo{flex:1}
+  .tarefa .estado{font-size:12px;font-weight:700;padding:4px 8px;border-radius:999px;background:#e8eff7;color:var(--navy)}
+  .tarefa .estado.concluida{background:#dff5e6;color:var(--green)}
+  .prio-alta{color:#b91c1c;font-weight:700;font-size:12px}
+  .atividade{font-size:13px;color:var(--mut);padding:6px 0;border-bottom:1px dashed var(--line)}
+  a{color:var(--navy)}
+  .erro{color:#b91c1c;font-weight:700}
+</style>
+</head>
+<body>
+<header>
+  <b>JAY<span>.</span></b> <span style="color:#dbeafe">Gestor de negócios digitais - Fase 1 (0 MT)</span>
+  <input id="token" type="password" placeholder="Token (se configurado no servidor)">
+</header>
+<main>
+  <p id="aviso" class="erro"></p>
+  <div class="grelha">
+    <div class="cartao"><h3>Tarefas pendentes</h3><div class="grande" id="tPend">-</div><p id="tTotal"></p></div>
+    <div class="cartao"><h3>Concluídas</h3><div class="grande" id="tConc">-</div><p>desde o arranque</p></div>
+    <div class="cartao"><h3>Receitas (MT)</h3><div class="grande" id="fRec">-</div><p>registadas no painel</p></div>
+    <div class="cartao"><h3>Despesas (MT)</h3><div class="grande" id="fDes">-</div><p>Custo-alvo: 0 MT/mês</p></div>
+    <div class="cartao"><h3>Site principal</h3><div class="grande" style="font-size:18px">AcadMZ</div><p><a href="https://acadmz.github.io/acadmz/" target="_blank" rel="noopener">acadmz.github.io/acadmz</a> - ativo</p></div>
+  </div>
+
+  <h2>Tarefas</h2>
+  <div class="linha">
+    <input id="novaTitulo" placeholder="Nova tarefa (ex.: rever preços)" style="flex:1;min-width:220px">
+    <select id="novaPrio"><option value="normal">Normal</option><option value="alta">Alta</option><option value="baixa">Baixa</option></select>
+    <button id="btnNova">Adicionar</button>
+  </div>
+  <div id="listaTarefas"></div>
+
+  <h2>Finanças</h2>
+  <div class="linha">
+    <select id="finTipo"><option value="receita">Receita</option><option value="despesa">Despesa</option></select>
+    <input id="finValor" type="number" min="1" placeholder="Valor MT" style="width:130px">
+    <input id="finDesc" placeholder="Descrição (ex.: venda Word 81-100)" style="flex:1;min-width:200px">
+    <button id="btnFin">Registar</button>
+  </div>
+  <div id="listaFin"></div>
+
+  <h2>Atividades recentes</h2>
+  <div id="listaAtiv" class="cartao"></div>
+</main>
+<script>
+  const tok = () => document.getElementById("token").value.trim();
+  async function api(caminho, opcoes) {
+    const r = await fetch(caminho, Object.assign({ headers: { "x-jay-token": tok(), "Content-Type": "application/json" } }, opcoes || {}));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return r.json();
+  }
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const mt = v => "MT " + Number(v).toLocaleString("pt-PT");
+
+  async function carregar() {
+    try {
+      const [resumo, tarefas, fin] = await Promise.all([api("/api/resumo"), api("/api/tarefas"), api("/api/financeiro")]);
+      document.getElementById("aviso").textContent = "";
+      document.getElementById("tPend").textContent = resumo.tarefasPendentes;
+      document.getElementById("tTotal").textContent = "de " + resumo.tarefasTotal + " tarefas";
+      document.getElementById("tConc").textContent = resumo.tarefasConcluidas;
+      document.getElementById("fRec").textContent = mt(resumo.receitasMT);
+      document.getElementById("fDes").textContent = mt(resumo.despesasMT);
+      document.getElementById("listaTarefas").innerHTML = tarefas.map(t =>
+        '<div class="tarefa"><span class="titulo">' + esc(t.titulo) + (t.prioridade === "alta" ? ' <span class="prio-alta">ALTA</span>' : "") + '</span>' +
+        '<span class="estado ' + esc(t.estado) + '">' + esc(t.estado) + '</span>' +
+        '<button class="sec" data-concluir="' + t.id + '">' + (t.estado === "concluida" ? "Reabrir" : "Concluir") + '</button>' +
+        '<button class="sec" data-apagar="' + t.id + '">Apagar</button></div>'
+      ).join("") || '<p style="color:var(--mut)">Sem tarefas. Adiciona a primeira acima.</p>';
+      document.querySelectorAll("[data-concluir]").forEach(b => b.onclick = async () => {
+        const id = b.getAttribute("data-concluir");
+        const t = tarefas.find(x => x.id === id);
+        await api("/api/tarefas/" + id, { method: "PATCH", body: JSON.stringify({ estado: t.estado === "concluida" ? "pendente" : "concluida" }) });
+        carregar();
+      });
+      document.querySelectorAll("[data-apagar]").forEach(b => b.onclick = async () => {
+        await api("/api/tarefas/" + b.getAttribute("data-apagar"), { method: "DELETE" });
+        carregar();
+      });
+      document.getElementById("listaFin").innerHTML = fin.length
+        ? fin.map(f => '<div class="atividade"><b>' + esc(f.tipo) + '</b> - ' + mt(f.valorMT) + ' - ' + esc(f.descricao) + ' <span>(' + esc(f.data) + ')</span></div>').join("")
+        : '<p style="color:var(--mut)">Sem movimentos registados.</p>';
+      document.getElementById("listaAtiv").innerHTML = resumo.atividades.map(a =>
+        '<div class="atividade"><b>' + esc(a.tipo) + '</b> - ' + esc(a.texto) + ' <span>(' + esc(a.ts.slice(0, 16).replace("T", " ")) + ')</span></div>'
+      ).join("");
+    } catch (e) {
+      document.getElementById("aviso").textContent = "Não foi possível carregar os dados. Se configuraste um token, escreve-o no cabeçalho. (" + e.message + ")";
+    }
+  }
+  document.getElementById("btnNova").onclick = async () => {
+    const titulo = document.getElementById("novaTitulo").value.trim();
+    if (!titulo) return;
+    await api("/api/tarefas", { method: "POST", body: JSON.stringify({ titulo, prioridade: document.getElementById("novaPrio").value }) });
+    document.getElementById("novaTitulo").value = "";
+    carregar();
+  };
+  document.getElementById("btnFin").onclick = async () => {
+    const valorMT = Number(document.getElementById("finValor").value);
+    if (!(valorMT > 0)) return;
+    await api("/api/financeiro", { method: "POST", body: JSON.stringify({ tipo: document.getElementById("finTipo").value, valorMT, descricao: document.getElementById("finDesc").value.trim() }) });
+    document.getElementById("finValor").value = ""; document.getElementById("finDesc").value = "";
+    carregar();
+  };
+  document.getElementById("token").addEventListener("change", carregar);
+  carregar();
+  setInterval(carregar, 30000);
+</script>
+</body>
+</html>
